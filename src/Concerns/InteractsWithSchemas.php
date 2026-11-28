@@ -19,6 +19,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Renderless;
+use Livewire\Exceptions\PropertyNotFoundException;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 use LogicException;
@@ -123,9 +124,17 @@ trait InteractsWithSchemas
             }
 
             if ($schemaToPartiallyRender) {
-                app(PartialsComponentHook::class)->renderPartial($this, fn (): array => [
-                    "schema.{$schemaToPartiallyRender->getKey()}" => $schemaToPartiallyRender->toHtml(...),
-                ]);
+                app(PartialsComponentHook::class)->renderPartial($this, function () use ($schemaToPartiallyRender): array {
+                    for ($schema = $schemaToPartiallyRender; $schema !== null; $schema = $schema->getParentComponent()?->getContainer()) {
+                        if ($schema->isHidden()) {
+                            return [];
+                        }
+                    }
+
+                    return [
+                        "schema.{$schemaToPartiallyRender->getKey()}" => $schemaToPartiallyRender->toHtml(...),
+                    ];
+                });
             }
         }
 
@@ -150,7 +159,7 @@ trait InteractsWithSchemas
             return;
         }
 
-        $rootSchema = $this->getSchema((string) str($schemaKey)->before('.'));
+        $rootSchema = $this->getCachedSchema((string) str($schemaKey)->before('.'));
 
         if (! $rootSchema) {
             app(PartialsComponentHook::class)->skipPartialRender($this);
@@ -210,17 +219,25 @@ trait InteractsWithSchemas
 
         $this->loadedLazySchemas[$schemaKey] = true;
 
-        app(PartialsComponentHook::class)->renderPartial($this, fn (): array => [
-            "schema.{$schemaKey}" => function () use ($schema, $schemaKey): string {
-                $html = $schema->toHtml();
-
-                if (filled($html)) {
-                    return $html;
+        app(PartialsComponentHook::class)->renderPartial($this, function () use ($schema, $schemaKey): array {
+            for ($ancestorSchema = $schema; $ancestorSchema !== null; $ancestorSchema = $ancestorSchema->getParentComponent()?->getContainer()) {
+                if ($ancestorSchema->isHidden()) {
+                    return [];
                 }
+            }
 
-                return '<div wire:partial="' . e("schema.{$schemaKey}") . '" hidden></div>';
-            },
-        ]);
+            return [
+                "schema.{$schemaKey}" => function () use ($schema, $schemaKey): string {
+                    $html = $schema->toHtml();
+
+                    if (filled($html)) {
+                        return $html;
+                    }
+
+                    return '<div wire:partial="' . e("schema.{$schemaKey}") . '" hidden></div>';
+                },
+            ];
+        });
     }
 
     /**
@@ -310,7 +327,11 @@ trait InteractsWithSchemas
     {
         $statePath = (string) str($statePath)->before('.');
 
-        $this->oldSchemaState[$statePath] ??= data_get($this, $statePath);
+        try {
+            $this->oldSchemaState[$statePath] ??= $this->getPropertyValue($statePath);
+        } catch (PropertyNotFoundException) {
+            // Pagination hooks may pass a page value rather than a state path.
+        }
     }
 
     #[Unexposed]
@@ -361,7 +382,7 @@ trait InteractsWithSchemas
 
         $schemaName = (string) str($key)->before('.');
 
-        $schema = $this->getSchema($schemaName);
+        $schema = $this->getCachedSchema($schemaName);
 
         return $schema?->getComponent($key, withHidden: $withHidden, isAbsoluteKey: true, skipComponentsChildContainersWhileSearching: $skipComponentsChildContainersWhileSearching);
     }
@@ -486,6 +507,11 @@ trait InteractsWithSchemas
     protected function hasCachedSchema(string $name): bool
     {
         return array_key_exists($name, $this->getCachedSchemas());
+    }
+
+    protected function getCachedSchema(string $name): ?Schema
+    {
+        return $this->getCachedSchemas()[$name] ?? null;
     }
 
     #[Unexposed]
@@ -746,6 +772,10 @@ trait InteractsWithSchemas
                 }
 
                 if ($component->getStatePath() !== $statePath) {
+                    continue;
+                }
+
+                if ($component->isDisabled()) {
                     continue;
                 }
 
