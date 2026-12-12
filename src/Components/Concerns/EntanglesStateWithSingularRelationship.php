@@ -7,6 +7,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Contracts\CanEntangleWithSingularRelationships;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Filament\Support\Contracts\TranslatableContentDriver;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -62,7 +63,7 @@ trait EntanglesStateWithSingularRelationship
                     foreach ($childComponent->getChildSchemas() as $schema) {
                         $found = $findFirstComponentWithThisRelationship($schema);
 
-                        if ($found) {
+                        if ($found instanceof CanEntangleWithSingularRelationships) {
                             return $found;
                         }
                     }
@@ -73,7 +74,7 @@ trait EntanglesStateWithSingularRelationship
 
             $firstComponentWithThisRelationship = $findFirstComponentWithThisRelationship($component->getModelRootContainer());
 
-            $isFirstComponent = ($firstComponentWithThisRelationship === null) || ($firstComponentWithThisRelationship === $component);
+            $isFirstComponent = (! $firstComponentWithThisRelationship instanceof CanEntangleWithSingularRelationships) || ($firstComponentWithThisRelationship === $component);
 
             if ($isFirstComponent) {
                 $component->fillFromRelationship();
@@ -138,12 +139,12 @@ trait EntanglesStateWithSingularRelationship
 
             $translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver();
 
-            if ($record) {
+            if ($record instanceof Model) {
                 foreach ($componentsWithThisRelationship as $componentWithThisRelationship) {
                     $data = $componentWithThisRelationship->mutateRelationshipDataBeforeSave($data);
                 }
 
-                $translatableContentDriver ?
+                $translatableContentDriver instanceof TranslatableContentDriver ?
                     $translatableContentDriver->updateRecord($record, $data) :
                     $record->fill($data)->save();
 
@@ -161,7 +162,7 @@ trait EntanglesStateWithSingularRelationship
                 $data = $componentWithThisRelationship->mutateRelationshipDataBeforeCreate($data);
             }
 
-            if ($translatableContentDriver) {
+            if ($translatableContentDriver instanceof TranslatableContentDriver) {
                 $record = $translatableContentDriver->makeRecord($relatedModel, $data);
             } else {
                 $record = new $relatedModel;
@@ -190,7 +191,7 @@ trait EntanglesStateWithSingularRelationship
     {
         $record = $this->getCachedExistingRecord();
 
-        if (! $record) {
+        if (! $record instanceof Model) {
             // State casts are skipped here; the surrounding `Component::hydrateState()`
             // recurses into child schemas and applies them exactly once.
             $this->getChildSchema()->fill(shouldCallHydrationHooks: false, shouldFillStateWithNull: false, shouldApplyStateCasts: false);
@@ -290,7 +291,7 @@ trait EntanglesStateWithSingularRelationship
     public function cachedExistingRecord(?Model $record): static
     {
         $this->cachedExistingRecord = $record;
-        $this->cachedExistingRecordParentRecord = $record ? $this->getRecord() : null;
+        $this->cachedExistingRecordParentRecord = $record instanceof Model ? $this->getRecord() : null;
 
         $this->clearCachedChildSchemas();
 
@@ -299,7 +300,7 @@ trait EntanglesStateWithSingularRelationship
 
     public function getCachedExistingRecord(): ?Model
     {
-        if ($this->cachedExistingRecord) {
+        if ($this->cachedExistingRecord instanceof Model) {
             if ($this->isCachedExistingRecordForCurrentParentRecord()) {
                 return $this->cachedExistingRecord;
             }

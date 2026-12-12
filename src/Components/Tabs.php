@@ -298,7 +298,7 @@ class Tabs extends Component implements HasEmbeddedView
         $renderHookScopes = $this->getRenderHookScopes();
         $tabs = array_filter(
             $this->getChildSchema()->getComponents(withOriginalKeys: true),
-            static fn ($component): bool => $component instanceof Tab,
+            static fn (\Filament\Schemas\Components\Component | \Filament\Actions\Action | ActionGroup $component): bool => $component instanceof Tab,
         );
 
         $outerAttributes = (new FilamentComponentAttributeBag)
@@ -324,7 +324,7 @@ class Tabs extends Component implements HasEmbeddedView
 
         if (! $isScrollable) {
             $navAttributes = $navAttributes->merge([
-                'x-bind:class' => '{ \'fi-invisible\': ! overflowReady }',
+                'x-bind:class' => "{ 'fi-invisible': ! overflowReady }",
             ], escape: false);
         }
 
@@ -669,7 +669,7 @@ class Tabs extends Component implements HasEmbeddedView
         /** @var array<array-key, Tab> $tabs */
         $tabs = array_filter(
             $this->getChildSchema()->getComponents(withOriginalKeys: true),
-            static fn ($component): bool => $component instanceof Tab,
+            static fn (\Filament\Schemas\Components\Component | \Filament\Actions\Action | ActionGroup $component): bool => $component instanceof Tab,
         );
 
         $activeTab = strval($this->getLivewire()->{$livewireProperty});
